@@ -56,7 +56,7 @@ It is not intended to become a commercial product or SaaS platform.
 
 ### Decision
 
-Develop LanMirror as a personal, open-source screen-mirroring project.
+Develop LanMirror as a publicly visible personal engineering project.
 
 Prioritize:
 
