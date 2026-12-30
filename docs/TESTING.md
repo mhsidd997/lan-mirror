@@ -20,11 +20,15 @@ The testing process should verify that:
 - Video is received and displayed correctly.
 - Direct local-network casting works without internet connectivity.
 - Casting also works when internet connectivity is available.
-- Screen sharing can be started and stopped reliably.
+- Screen sharing can be started, paused, resumed, and stopped reliably.
 - Application resources are released after a casting session.
 - Unauthorized devices cannot join an active session.
 - Streaming performance is acceptable on the target hardware.
 - Both Android sender devices work independently with the same TV receiver.
+- Android secure-window restrictions are respected.
+- Screen content is not recorded or persisted by the application.
+- Session interruptions do not silently restart screen capture.
+- The personally signed release APK can be installed and used without USB debugging or USB tethering.
 
 ## 3. Testing Principles
 
@@ -72,6 +76,8 @@ Examples:
 - Local address and port handling.
 - Error handling.
 - Session lifecycle logic.
+- Pause, resume, and stop state transitions.
+- Reconnection authorization logic.
 
 Tests should avoid requiring physical hardware wherever practical.
 
@@ -88,6 +94,8 @@ Components to test:
 - WebSocket signaling.
 - Local HTTP receiver hosting.
 - Receiver session management.
+- Screen-capture permission handling.
+- Capture lifecycle and cleanup.
 
 Native Android functionality should be tested on a physical device when simulation is insufficient.
 
@@ -102,6 +110,8 @@ Examples:
 - Android signaling service to TV receiver.
 - WebRTC media reception and playback.
 - Casting session termination and resource cleanup.
+- Pause and resume behavior across the capture and streaming components.
+- Session interruption and reconnection behavior.
 
 ### 4.4 Device Testing
 
@@ -212,12 +222,21 @@ The following scenarios form the initial functional test catalogue.
 | TC-009 | Establish WebRTC connection | Media connection is established |
 | TC-010 | Display incoming video | TV displays the mobile screen |
 | TC-011 | Stop casting | Media transmission stops |
-| TC-012 | Reconnect after a session ends | A new session can be established |
+| TC-012 | Reconnect after a session ends | A new session can be established following the required user authorization |
 | TC-013 | Refresh receiver webpage | Recovery behavior matches the implementation design |
 | TC-014 | Disconnect Wi-Fi during casting | Application detects connection loss |
-| TC-015 | Resume network connectivity | Recovery or reconnection is handled appropriately |
+| TC-015 | Resume network connectivity | Recovery or reconnection is handled appropriately without silently restarting capture |
 | TC-016 | Terminate application during casting | Session resources are released |
 | TC-017 | Open receiver from an unauthorized device | Unauthorized connection is rejected |
+| TC-018 | Pause active screen sharing | Screen content transmission stops while the session remains paused |
+| TC-019 | Resume screen sharing after user action | Capture resumes only after the user explicitly chooses to resume |
+| TC-020 | Display a protected Android window using `FLAG_SECURE` | Protected content is not captured or transmitted when Android enforces the restriction |
+| TC-021 | Revoke screen-capture permission during a session | Capture and media transmission stop safely |
+| TC-022 | Interrupt an active casting session | Capture stops safely and the interruption is reported |
+| TC-023 | Restore connectivity after session interruption | Screen capture does not restart automatically |
+| TC-024 | Reconnect after session interruption | User confirmation is required before a new capture session starts |
+| TC-025 | Install a personally signed release APK | Installation follows the documented Android installation and permission process |
+| TC-026 | Run the installed application without USB debugging | Normal application functionality does not depend on USB debugging or USB tethering |
 
 Test scenarios will be expanded as implementation progresses.
 
@@ -266,7 +285,9 @@ This is a mandatory acceptance scenario.
 - Application detects a broken connection.
 - Media transmission stops or recovers safely.
 - Session resources are not leaked.
+- Screen capture does not silently restart.
 - Reconnection behavior is documented.
+- User confirmation is required before starting a new capture session after interruption.
 
 Testing across unrelated network environments is limited to scenarios that help validate the initial target-device connection.
 
@@ -349,21 +370,99 @@ Performance improvements must be based on observed measurements rather than assu
 
 ## 10. Security and Privacy Testing
 
-Security testing should verify:
+Security and privacy testing must verify that screen sharing only captures and transmits content with the user's explicit authorization.
+
+Testing must cover the complete screen-capture lifecycle, secure-window restrictions, session interruption, local-network communication, and application installation.
+
+### 10.1 Screen Capture Authorization
+
+Verify:
 
 - Screen capture requires explicit Android authorization.
-- Permission denial prevents casting.
-- Stopping a session terminates screen capture.
-- Active casting is clearly indicated.
-- Unauthorized receivers cannot join an active session.
+- Permission denial prevents screen capture and casting.
+- Permission revocation during an active session stops capture and transmission.
+- The application does not silently request or restart screen capture after authorization is revoked.
+- A new capture session requires the appropriate user authorization.
+
+### 10.2 Protected Content and Sensitive Screens
+
+Verify:
+
+- Android secure-window restrictions, including `FLAG_SECURE`, are respected.
+- Protected content is not captured or transmitted when Android prevents its capture.
+- The application never bypasses or attempts to disable platform secure-screen protections.
+- Banking, password, payment, authentication, and other sensitive applications are included in practical privacy testing where available.
+- Users can pause sharing before opening sensitive applications.
+- No universal automatic detection of sensitive applications or screens is assumed.
+
+**Testing limitation:** The application cannot guarantee that every sensitive screen will be automatically detected or protected. Some applications may not use Android secure-window protections. User awareness and accessible pause and stop controls remain necessary.
+
+### 10.3 Active Session Controls
+
+Verify:
+
+- Active screen sharing has a clear, visible indication.
+- The user can pause screen sharing during an active session.
+- Pausing stops screen-content transmission.
+- Resuming requires an explicit user action.
+- The user can stop screen sharing at any time.
+- Stopping ends the capture session and releases associated resources.
+- The application does not silently restart screen capture after stopping.
+
+### 10.4 Session Interruption and Recovery
+
+Verify:
+
+- Network disconnection is detected.
+- Screen capture stops safely when the casting session is interrupted.
+- Restoring network connectivity does not automatically restart screen capture.
+- Reconnection requires user confirmation before a new capture session starts.
+- Permission revocation or application termination does not leave capture services running unexpectedly.
+- Session termination releases media, network, and capture resources.
+
+### 10.5 Screen Content Handling
+
+Verify:
+
+- Screen content is processed in memory for live transmission.
+- Screen content is not recorded or persisted by the application.
+- Temporary screen data is released when no longer required.
+- Screen content is not transmitted to unauthorized external services.
+- Any future external media relay is clearly disclosed and requires explicit authorization.
+- TURN relay is not enabled silently.
+
+### 10.6 Network and Receiver Security
+
+Verify:
+
+- Unauthorized devices cannot join an active session.
 - Receiver sessions are restricted to authorized participants.
 - Signaling messages are validated.
-- Local services expose only the intended functionality.
+- Local services expose only their intended functionality.
 - External connectivity usage is disclosed.
-- TURN relay cannot be silently enabled.
-- Screen content is not transmitted to unauthorized external services.
+- Direct local-network media transmission is preferred when available.
+- The application does not silently transmit screen content through an external relay.
 
-See `SECURITY.md` for additional security requirements.
+### 10.7 Release APK Installation and Runtime
+
+Verify:
+
+- The release APK is signed using the project's designated signing process.
+- The signing key is not committed to the public repository.
+- Installation follows the documented Android unknown-source installation permission process where required.
+- Installation behavior is tested with Samsung Auto Blocker enabled and disabled.
+- If Android or Samsung security controls block installation, the application does not attempt to bypass those controls.
+- Any required temporary security-setting changes remain under the user's control.
+- Normal application operation does not require USB debugging or USB tethering.
+- Normal application operation does not require Samsung Auto Blocker to remain disabled.
+
+### 10.8 Security Test Results
+
+Record the device, Android version, application version, test conditions, expected result, actual result, and status for each security and privacy test.
+
+Test evidence must not expose real passwords, banking information, authentication codes, or other sensitive personal content. Use safe test screens and sanitized logs or screenshots wherever possible.
+
+See `SECURITY.md` for the broader security requirements and design constraints.
 
 ## 11. Browser and Receiver Compatibility Testing
 
@@ -403,6 +502,14 @@ Important regression scenarios include:
 - Internet-disabled casting.
 - Connection recovery.
 - Security and session authorization.
+- Pause and resume screen sharing.
+- Protected-window handling and `FLAG_SECURE` restrictions.
+- Screen-capture permission revocation.
+- Capture termination after session interruption.
+- No automatic screen-capture restart.
+- User confirmation before reconnecting.
+- Screen-content non-persistence.
+- Release APK installation and runtime without USB debugging.
 
 A previously verified capability must be retested after significant changes to its dependencies or integration.
 
@@ -425,12 +532,14 @@ Test results should be recorded using the following format:
 
 Test evidence may include screenshots, logs, short recordings, and measured performance data.
 
+Evidence must be collected using safe test content. Do not retain recordings or screenshots containing sensitive personal information. Test evidence must not be confused with application screen recording or persistence functionality.
+
 ## 14. Test Status Definitions
 
 | Status | Meaning |
 |---|---|
-| Pass | Actual behavior matches expected behavior |
-| Fail | Actual behavior does not match expected behavior |
+| Pass | Actual behavior matches expected result |
+| Fail | Actual behavior does not match expected result |
 | Blocked | Test cannot proceed because of an external dependency or unresolved issue |
 | Not Tested | Test has not yet been executed |
 | Not Applicable | Scenario does not apply to the tested implementation |
@@ -450,7 +559,16 @@ The initial end-to-end implementation will be considered successful when:
 - Both sender devices work without internet connectivity.
 - No external TURN relay is required for the demonstrated same-network connection.
 - Screen-capture permissions are handled correctly.
+- Active screen sharing is clearly indicated to the user.
+- Pause, resume, and stop controls behave as specified.
+- Android secure-window restrictions are respected without bypass.
+- Permission revocation safely terminates screen capture.
+- Session interruption does not silently restart screen capture.
+- Reconnection requires user confirmation before a new capture session starts.
+- Screen content is not recorded or persisted by the application.
 - Session resources are released after casting ends.
+- Normal application operation does not require USB debugging or USB tethering.
+- The personally signed release APK installation process is documented and validated on the target devices.
 - No critical stability or resource-cleanup issues remain.
 
 Support for both Android devices must be demonstrated before declaring the initial implementation complete.
@@ -462,6 +580,8 @@ No compatibility claims will be made for devices outside the defined testing sco
 Testing one hardware and software configuration does not establish compatibility with all Android devices or television browsers.
 
 Protected-content restrictions, Android version differences, browser limitations, and local network configuration may affect results.
+
+The application cannot guarantee automatic detection of every sensitive application or screen. Testing must distinguish between Android-enforced secure-window protection and privacy controls provided by the application.
 
 Known limitations should be recorded and reflected in compatibility documentation.
 

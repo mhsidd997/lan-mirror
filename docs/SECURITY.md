@@ -16,8 +16,9 @@ The primary objectives are:
 - Minimize exposure of sensitive information.
 - Ensure users retain control over screen sharing.
 - Avoid unnecessary external services and data transmission.
+- Respect Android platform security protections.
 
-**Document Status:** Initial Security Guidelines — Established During Repository Initialization
+**Document Status:** Security and Privacy Requirements — Updated During LMR-003
 
 ## 2. Security Principles
 
@@ -25,13 +26,17 @@ The primary objectives are:
 
 Screen capture must only begin after explicit user authorization through the Android platform.
 
-The application must provide clear controls to start and stop casting.
+The application must provide clear controls to start, pause, resume, and stop screen sharing.
+
+Permission to capture the screen must not be treated as permanent authorization for future sessions.
 
 ### 2.2 Local Network First
 
 Screen content should remain within the local network whenever possible.
 
 External connectivity services must remain optional.
+
+External media relaying must require explicit user authorization.
 
 ### 2.3 Minimum Exposure
 
@@ -47,11 +52,25 @@ Access credentials must not remain valid indefinitely.
 
 ### 2.5 Data Minimization
 
-The application should process screen content in memory and avoid storing captured media unless recording is explicitly introduced as a future feature.
+The initial release must process screen content in memory.
 
-### 2.6 Transparency
+LanMirror must not record, persist, or upload screen content.
 
-Users must be informed when screen capture is active and whenever external media relaying is introduced.
+This is a mandatory privacy requirement for the initial release, not an optional feature.
+
+### 2.6 Transparency and User Control
+
+Users must be informed when screen capture is active.
+
+The application must provide accessible Pause Sharing and Stop Sharing controls.
+
+Users must be informed whenever screen content would be transmitted outside their local network.
+
+### 2.7 Platform Security Compliance
+
+LanMirror must respect Android platform security protections, including secure-window restrictions.
+
+The application must never attempt to bypass restrictions imposed by Android or other applications.
 
 ## 3. Protected Assets
 
@@ -67,6 +86,7 @@ The following assets require protection:
 | Local network services | Unauthorized access |
 | Application logs | Accidental exposure of sensitive information |
 | Network information | Exposure of device addresses and connection details |
+| Capture permissions | Unauthorized or unexpected screen capture |
 
 ## 4. Threat Model
 
@@ -134,9 +154,23 @@ Application logs may accidentally contain session tokens, signaling information,
 **Required Protection:**
 
 - Avoid logging authentication credentials.
-- Avoid recording screen content in logs.
+- Never record screen content in logs.
 - Minimize logging of sensitive network information.
 - Redact sensitive information from diagnostic output.
+
+### 4.7 Accidental Exposure of Sensitive Screens
+
+The user may open a banking application, password manager, payment application, authentication screen, or another application containing sensitive information while screen sharing is active.
+
+**Required Protection:**
+
+- Respect Android secure-window restrictions, including `FLAG_SECURE`.
+- Never bypass application-level screen-capture restrictions.
+- Provide an accessible Pause Sharing control.
+- Remind users to pause sharing before opening sensitive applications.
+- Do not claim that LanMirror can automatically identify every sensitive application or screen.
+
+LanMirror cannot guarantee that every sensitive application uses Android's secure-window protections. User awareness and accessible sharing controls remain necessary.
 
 ## 5. Android Screen Capture Security
 
@@ -148,16 +182,46 @@ Requirements:
 
 - Request explicit user permission before starting capture.
 - Do not capture the screen silently.
+- Do not silently reuse permission from an earlier session.
 - Clearly indicate when casting is active.
-- Provide a reliable Stop Casting action.
+- Provide accessible Pause Sharing and Stop Sharing actions.
+- Allow users to resume sharing after an intentional pause.
 - Stop capture when the user terminates the session.
 - Handle permission revocation and unexpected capture termination.
 - Release capture and encoding resources after the session.
 - Follow the foreground-service and notification requirements applicable to the supported Android versions.
 
+### 5.1 Secure Windows and Protected Content
+
 The application must respect Android protected-content restrictions.
 
-It must not attempt to bypass protected-content or secure-window restrictions imposed by Android or other applications.
+This includes secure-window protections such as `FLAG_SECURE`.
+
+Requirements:
+
+- Do not bypass `FLAG_SECURE`.
+- Do not attempt alternative capture methods to circumvent protected-window restrictions.
+- Do not attempt to capture protected content through unsupported or unauthorized mechanisms.
+- Accept that protected content may appear blank or unavailable in the captured stream.
+- Do not promise that all sensitive applications will automatically prevent screen capture.
+
+The application cannot reliably determine whether every displayed screen contains sensitive information.
+
+Users must be able to pause sharing before interacting with sensitive applications.
+
+### 5.2 Capture Lifecycle
+
+The capture lifecycle must follow these rules:
+
+- Capture begins only after explicit user consent.
+- An intentional pause stops screen transmission.
+- Discard pending or queued screen frames when sharing is paused.
+- Frames captured before or during a pause must not be transmitted after sharing resumes.
+- Resuming requires an explicit user action.
+- Stopping a session terminates capture and releases associated resources.
+- Permission revocation terminates capture.
+- An interrupted session must not silently restart capture.
+- A new capture session requires the appropriate Android permission flow.
 
 ## 6. Local Network Security
 
@@ -199,6 +263,10 @@ The implementation must evaluate:
 
 The receiver's browser security requirements must be validated against the actual Samsung T5300 firmware and browser.
 
+The implementation must not assume that a local network address or an unencrypted HTTP connection provides confidentiality or authentication.
+
+Any credentials exchanged through local services must be protected against unauthorized access and exposure.
+
 ## 7. Casting Session Security
 
 ### 7.1 Session Authorization
@@ -213,6 +281,14 @@ Possible approaches:
 
 The final pairing mechanism will be selected during implementation.
 
+Security requirements:
+
+- Generate cryptographically secure, unpredictable session credentials.
+- Use sufficient credential entropy to resist guessing.
+- Limit repeated pairing attempts.
+- Expire temporary pairing credentials.
+- Avoid exposing credentials through logs or diagnostic output.
+
 ### 7.2 Session Lifecycle
 
 Requirements:
@@ -224,11 +300,18 @@ Requirements:
 - Restrict simultaneous receivers unless explicitly supported.
 - Prevent a previous session from being reused without authorization.
 
-### 7.3 Connection Validation
+### 7.3 Connection Validation and Recovery
 
 The application must verify that signaling messages and connection requests belong to the active session.
 
 Unexpected session messages should be rejected.
+
+If a casting session is interrupted:
+
+- Stop screen capture if the active sharing session cannot be maintained safely.
+- Do not silently restart screen capture.
+- Require user confirmation before reconnecting and resuming screen sharing.
+- Request Android screen-capture permission again when required by the platform.
 
 ## 8. WebRTC Media Security
 
@@ -301,14 +384,18 @@ Any future external service must have a documented technical purpose and appropr
 
 ### 10.1 Screen Content
 
-The initial implementation should process screen content in memory.
+The initial release must process screen content in memory only.
 
-It should not:
+It must not:
 
-- Record screen sessions automatically.
+- Record screen sessions.
+- Save captured screen frames or video.
 - Upload screen recordings.
-- Store captured screen frames permanently.
+- Persist captured screen content.
 - Send screen content to analytics services.
+- Transmit screen content to external servers by default.
+
+These restrictions apply to the initial release.
 
 ### 10.2 Application Logs
 
@@ -328,7 +415,56 @@ Configuration data should be limited to what is necessary for application operat
 
 Temporary session information should be removed when no longer required.
 
-## 11. Dependency Security
+## 11. APK Distribution and Installation Security
+
+LanMirror is initially a personal project and does not require publication on Google Play or another application store.
+
+### 11.1 APK Distribution
+
+Requirements:
+
+- Distribute LanMirror as a personally signed Android APK.
+- Sign release APKs using an appropriate signing key.
+- Protect the signing key and do not commit it to the repository.
+- Document the release APK installation process.
+- Verify APK integrity before installation where practical.
+
+### 11.2 Installation Permissions
+
+Android may require the user to authorize the application used to open the APK to install applications from that source.
+
+The user must grant the required permission through Android settings when prompted.
+
+Installation must remain under the user's control.
+
+### 11.3 Samsung Auto Blocker
+
+Samsung Auto Blocker may restrict USB commands and installation of applications from unauthorized sources.
+
+Requirements:
+
+- Document relevant Auto Blocker installation restrictions.
+- Do not claim that APK signing bypasses Auto Blocker.
+- Do not require Auto Blocker to remain disabled during normal application operation.
+- If installation is blocked, explain the relevant Samsung security setting and allow the user to decide whether to change it.
+- Re-enable security protections after any temporary installation-related change.
+
+The release APK must be tested with Auto Blocker enabled and disabled where practical.
+
+### 11.4 USB Debugging and USB Tethering
+
+USB debugging is a development and troubleshooting mechanism, not a runtime requirement.
+
+USB tethering is not required for ordinary casting.
+
+Normal application installation and operation must not depend on:
+
+- ADB.
+- USB debugging.
+- USB tethering.
+- A permanent USB connection to a development computer.
+
+## 12. Dependency Security
 
 LanMirror may depend on third-party libraries for:
 
@@ -349,7 +485,7 @@ Requirements:
 
 Dependency changes must be reviewed before integration.
 
-## 12. Error Handling and Resource Cleanup
+## 13. Error Handling and Resource Cleanup
 
 Security-related errors must be handled without exposing unnecessary internal information.
 
@@ -362,8 +498,9 @@ The application must:
 - Invalidate temporary session credentials.
 - Handle unexpected application termination.
 - Avoid leaving active services unnecessarily exposed.
+- Avoid silently restarting capture after a session interruption.
 
-## 13. Security Testing Checklist
+## 14. Security Testing Checklist
 
 The following scenarios must be validated during development.
 
@@ -372,9 +509,18 @@ The following scenarios must be validated during development.
 - [ ] Capture requires explicit Android permission.
 - [ ] Permission denial prevents screen sharing.
 - [ ] Active capture is clearly indicated.
-- [ ] Stop Casting terminates capture.
+- [ ] Pause Sharing stops screen transmission.
+- [ ] Pending and queued frames are discarded when sharing is paused.
+- [ ] Frames captured before or during a pause are not transmitted after resuming.
+- [ ] Resume Sharing requires an explicit user action.
+- [ ] Stop Sharing terminates capture.
 - [ ] Permission revocation is handled.
 - [ ] Capture resources are released.
+- [ ] Secure-window restrictions are respected.
+- [ ] `FLAG_SECURE` is not bypassed.
+- [ ] Sensitive applications are not assumed to be automatically detectable.
+- [ ] Interrupted sessions do not silently restart capture.
+- [ ] Reconnection requires user confirmation.
 
 ### Network Security
 
@@ -384,6 +530,7 @@ The following scenarios must be validated during development.
 - [ ] Unexpected devices cannot join an authorized session.
 - [ ] Previous session credentials cannot be reused.
 - [ ] Services stop when no longer required.
+- [ ] Local service credentials are not exposed through unprotected communication.
 
 ### Streaming Security
 
@@ -402,14 +549,27 @@ The following scenarios must be validated during development.
 
 ### Privacy
 
-- [ ] Screen content is not stored automatically.
+- [ ] Screen content is not recorded.
+- [ ] Screen content is not persisted.
 - [ ] No screen data is uploaded to external analytics services.
 - [ ] Sensitive information is excluded from application logs.
 - [ ] Session credentials are not permanently retained.
+- [ ] Users can pause sharing before opening sensitive applications.
+
+### APK Installation and Operation
+
+- [ ] Release APK is digitally signed.
+- [ ] Release APK signature is verified before distribution.
+- [ ] APK installation and application updates are tested using the expected signing key.
+- [ ] Installation instructions are documented.
+- [ ] Installation behavior with Samsung Auto Blocker enabled is tested.
+- [ ] Installation behavior with Samsung Auto Blocker disabled is tested.
+- [ ] Normal application operation does not require USB debugging.
+- [ ] Normal application operation does not require USB tethering.
 
 Unverified scenarios must remain marked as pending.
 
-## 14. Security Limitations and Open Questions
+## 15. Security Limitations and Open Questions
 
 The following items require practical validation:
 
@@ -420,22 +580,28 @@ The following items require practical validation:
 5. How Android local network services should be restricted.
 6. How the selected WebRTC implementation exposes and verifies media encryption.
 7. How external relay usage can be identified reliably.
+8. How secure-window restrictions behave on the target Android devices.
+9. How Samsung Auto Blocker affects installation of the release APK.
 
 The security design may evolve as these questions are answered.
 
 No security capability should be declared implemented until it has been verified.
 
-## 15. Security Scope and Non-Goals
+## 16. Security Scope and Non-Goals
 
 ### In Scope
 
 - Android screen-capture authorization.
+- Secure-window protection compliance.
 - Local network service protection.
 - Casting session authorization.
 - WebRTC media encryption.
-- Basic privacy and data minimization.
+- Privacy-first screen-sharing controls.
+- No recording or persistence of screen content.
 - Optional external connectivity disclosure.
 - Secure session termination.
+- Personal signed APK distribution.
+- Samsung Auto Blocker installation considerations.
 
 ### Out of Scope
 
@@ -444,10 +610,11 @@ No security capability should be declared implemented until it has been verified
 - Commercial authentication infrastructure.
 - Remote access from arbitrary external networks.
 - Bypassing protected-content restrictions.
-- Automatic screen recording.
+- Screen recording and persistent screen storage.
 - Cloud-based screen storage.
+- Mandatory application-store distribution.
 
-## 16. Security Maintenance
+## 17. Security Maintenance
 
 This document must be reviewed when:
 
@@ -456,21 +623,23 @@ This document must be reviewed when:
 - Authentication or pairing mechanisms change.
 - External connectivity services are introduced.
 - Screen capture behavior changes.
+- APK distribution or signing changes.
 - New dependencies are added.
 - A security issue is identified.
 
 Security-related architectural changes should also be recorded in `DECISIONS.md` where appropriate.
 
-## 17. Related Documentation
+## 18. Related Documentation
 
 - [Project README](../README.md)
 - [Architecture](ARCHITECTURE.md)
 - [Architecture Decision Records](DECISIONS.md)
 - [Development Roadmap](ROADMAP.md)
 - [Testing Strategy](TESTING.md)
+- [Development Setup](DEVELOPMENT_SETUP.md)
 - [Third-Party Dependencies](THIRD_PARTY.md)
 - [Contribution Guidelines](../CONTRIBUTING.md)
 
 ---
 
-**Document Status:** Initial Security Guidelines — Established During Repository Initialization.
+**Document Status:** Security and Privacy Requirements — Updated During LMR-003.

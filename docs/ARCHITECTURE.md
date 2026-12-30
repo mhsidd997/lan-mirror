@@ -21,7 +21,7 @@ The architecture should satisfy the following goals:
 - Minimize dependencies and unnecessary background services.
 - Separate application logic from platform-specific functionality.
 - Maintain clear component responsibilities.
-- Support future Android devices and additional receiver platforms.
+- Support the initial Samsung Galaxy A06/A07 sender devices and Samsung T5300 receiver.
 
 ## 3. Core Architecture Principles
 
@@ -39,11 +39,25 @@ The preferred media path is a direct WebRTC connection between the sender and re
 
 External media relay services should not be used when a direct connection is available.
 
-### 3.3 Privacy and User Control
+### 3.3 Privacy-First Screen Sharing
 
 Screen sharing must require explicit user authorization.
 
-Users should be informed when screen content would be transmitted outside their local network.
+The user must remain in control of screen capture throughout the session.
+
+The application must:
+
+- Display a privacy reminder before screen sharing starts.
+- Clearly indicate when screen sharing is active.
+- Provide accessible Pause Sharing and Stop Sharing controls.
+- Allow users to pause sharing before opening sensitive applications.
+- Respect Android secure-window and protected-content restrictions.
+- Never bypass `FLAG_SECURE` or similar platform protections.
+- Avoid recording or persisting screen content.
+- Stop capture when a session ends or permission is revoked.
+- Never silently restart screen capture after interruption.
+
+LanMirror cannot reliably identify every sensitive application or screen. Privacy controls must therefore combine Android platform protections with clear user controls and reminders.
 
 ### 3.4 Lightweight Implementation
 
@@ -112,12 +126,15 @@ Responsibilities:
 
 - Start and stop casting sessions.
 - Request screen-capture permission.
+- Display a privacy reminder before sharing.
 - Manage connection state.
+- Provide Pause Sharing, Resume Sharing, and Stop Sharing controls.
 - Host the local receiver webpage.
 - Host the local signaling endpoint.
 - Coordinate screen capture and streaming components.
 - Display connection errors and status information.
 - Indicate when external network services or media relaying are being used.
+- Require user confirmation before reconnecting after an interrupted session.
 
 The application should keep UI logic separate from Android-specific operations.
 
@@ -133,9 +150,15 @@ Responsibilities:
 - Capture the display.
 - Manage capture lifecycle.
 - Handle capture termination.
-- Provide video frames to the streaming pipeline.
+- Respect Android secure-window and protected-content restrictions.
+- Provide video frames to the streaming pipeline when permitted.
+- Support pausing and stopping capture.
 
 Screen capture must remain subject to Android platform permissions and security restrictions.
+
+The application must not attempt to bypass `FLAG_SECURE` or other protected-content restrictions.
+
+LanMirror cannot guarantee automatic detection of all sensitive applications. Users must be able to pause sharing before interacting with sensitive content.
 
 ### 5.3 Video Encoding
 
@@ -307,7 +330,7 @@ External relaying may introduce additional latency and bandwidth usage.
 
 Remote casting across unrelated networks is not part of the initial project scope.
 
-## 7. Casting Lifecycle
+## 7. Casting Lifecycle and Privacy Controls
 
 The expected casting lifecycle is:
 
@@ -317,17 +340,63 @@ The expected casting lifecycle is:
 4. User opens the address in the TV browser.
 5. TV receiver establishes the signaling connection.
 6. User initiates casting on the Android device.
-7. Android requests screen-capture permission.
-8. User approves the screen-capture request.
-9. Screen capture and video encoding begin.
-10. WebRTC evaluates available connectivity candidates.
-11. A suitable direct media connection is established.
-12. TV displays the incoming screen stream.
-13. User stops casting.
-14. Media capture and streaming services are stopped.
-15. The application releases session resources.
+7. Application displays a privacy reminder.
+8. User confirms that they intend to share the screen.
+9. Android requests screen-capture permission when required.
+10. User approves the screen-capture request.
+11. Screen capture and video encoding begin.
+12. Application displays a clear active-sharing indication.
+13. WebRTC evaluates available connectivity candidates.
+14. A suitable direct media connection is established.
+15. TV displays the incoming screen stream.
+16. User may pause sharing at any time.
+17. While paused, screen content must not be transmitted.
+18. User may explicitly resume sharing.
+19. User stops casting when finished.
+20. Media capture and streaming services are stopped.
+21. The application releases session resources.
 
-The implementation must handle unexpected disconnections and user-initiated cancellation.
+### 7.1 Pause and Resume
+
+Pause Sharing must stop screen-content transmission.
+
+The application must provide a clear paused state.
+
+Resuming requires an explicit user action.
+
+The implementation must not automatically resume sharing after an intentional pause.
+
+Frames queued before or during a pause must not be transmitted after sharing resumes. Any pending frames must be discarded before transmission resumes.
+
+### 7.2 Stop and Session Termination
+
+When the user stops sharing:
+
+- Screen capture must terminate.
+- Media transmission must stop.
+- Capture and encoding resources must be released.
+- Temporary session credentials must be invalidated when the session ends.
+- Unnecessary network services must be closed.
+
+### 7.3 Permission Revocation and Session Interruption
+
+The implementation must handle Android permission revocation, unexpected capture termination, and network interruptions.
+
+If screen capture permission is revoked or the capture session terminates:
+
+- Stop screen capture.
+- Stop media transmission.
+- Release associated resources.
+- Display an appropriate status message.
+- Do not silently restart capture.
+
+If the connection is interrupted:
+
+- Do not silently resume screen sharing.
+- Require user confirmation before reconnecting and resuming.
+- Request Android screen-capture permission again when required by the platform.
+
+Automatic connection recovery may be considered, but it must never silently restart screen capture.
 
 ## 8. Technology Stack
 
@@ -353,12 +422,16 @@ The stack represents the current proposed direction. Dependency and implementati
 
 Security and privacy are fundamental architecture requirements.
 
-The implementation should:
+The implementation must:
 
 - Require explicit user authorization before screen capture.
-- Provide a clear way to stop an active casting session.
+- Display a privacy reminder before sharing.
+- Provide a visible active-sharing indication.
+- Provide accessible Pause Sharing and Stop Sharing controls.
+- Respect Android secure-window and protected-content restrictions.
+- Never bypass `FLAG_SECURE`.
+- Avoid recording or persisting screen content.
 - Prioritize keeping screen content within the local network.
-- Avoid mandatory cloud-based media storage or transmission.
 - Prevent unauthorized devices from joining a casting session.
 - Validate signaling messages.
 - Restrict receiver sessions to authorized participants.
@@ -366,6 +439,8 @@ The implementation should:
 - Clearly identify when external network services are used.
 - Clearly disclose when video would leave the local network.
 - Require explicit authorization before using an external TURN relay.
+
+LanMirror cannot reliably detect every sensitive application or screen. Users must be able to pause sharing before interacting with sensitive content.
 
 WebRTC media transport security and the receiver's browser security requirements must be verified during implementation.
 
@@ -389,6 +464,8 @@ The application should account for:
 The application should provide meaningful status messages and clean up resources when a session ends.
 
 Automatic reconnection and alternative connectivity paths may be introduced after the initial proof of concept.
+
+Automatic recovery must not silently restart screen capture or resume sharing without user confirmation.
 
 ## 11. Initial Performance Targets
 
@@ -419,6 +496,8 @@ Direct local media transmission is preferred to minimize additional network hops
 - Basic device connection and disconnection.
 - Local signaling.
 - Direct local media transport.
+- Privacy-first screen-sharing controls.
+- Respect for Android secure-window restrictions.
 - Feasibility evaluation of optional STUN connectivity.
 
 ### Out of Scope
@@ -431,18 +510,32 @@ Direct local media transmission is preferred to minimize additional network hops
 - Remote casting as an initial feature.
 - Mandatory external TURN relay.
 - Circumvention of protected-content restrictions.
+- Screen recording or persistent screen storage.
+- Commercial distribution requirements.
 
 Optional TURN integration may be considered later if testing identifies a genuine connectivity requirement.
 
-## 13. Target Device Compatibility
+## 13. Target Device Compatibility and Environment Validation
 
 The initial compatibility targets are:
 
-| Role | Device | Status |
+| Role | Device | Environment / Preliminary Validation | LanMirror Compatibility |
+|---|---|---|---|
+| Sender | Samsung Galaxy A06 | MAUI build, installation, and launch passed | Pending |
+| Sender | Samsung Galaxy A07 | MAUI build, installation, and launch passed | Pending |
+| Receiver | Samsung T5300 40-inch Smart TV | Windows Miracast connection confirmed | Pending |
+
+Additional observation:
+
+| Device | Observation | LanMirror Compatibility |
 |---|---|---|
-| Sender | Samsung Galaxy A06 | Pending validation |
-| Sender | Samsung Galaxy A07 | Pending validation |
-| Receiver | Samsung T5300 40-inch Smart TV | Pending validation |
+| Xiaomi Redmi 12C | Native casting to Samsung T5300 observed by user | Not tested; outside initial implementation scope |
+
+The A06 and A07 validation used a temporary MAUI environment-check application. It confirms that the development toolchain can build, install, and launch a MAUI application on those devices.
+
+It does not confirm that LanMirror screen capture, video streaming, or TV receiver functionality works.
+
+The Windows Miracast test confirms that the TV can receive a Windows wireless-display connection. It does not establish compatibility with LanMirror's proposed Android/WebRTC architecture.
 
 Compatibility must be established through practical testing rather than assumptions based on device specifications.
 
@@ -460,6 +553,10 @@ The following items must be validated before committing to the complete architec
 8. What latency and image quality can be achieved on the target devices?
 9. Can the Android application distinguish local connectivity from external relay usage?
 10. What additional scenarios would genuinely benefit from optional STUN or TURN services?
+11. How do secure-window restrictions behave on the target Android devices?
+12. Can Pause Sharing reliably stop media transmission and release or suspend the necessary capture resources?
+13. Can the release APK be installed on the target Samsung devices under their security settings?
+14. How will receiver pairing and session authorization prevent unauthorized devices on the local network from joining a casting session?
 
 Unresolved questions will be tracked through technical feasibility issues.
 
@@ -479,7 +576,7 @@ The following enhancements may be considered after the initial working implement
 - User-authorized TURN fallback.
 - Support for other compatible receiver platforms.
 
-These enhancements must not introduce unnecessary complexity into the initial implementation.
+These enhancements must not introduce unnecessary complexity into the initial implementation or weaken the privacy requirements.
 
 ## 16. Related Documentation
 
@@ -488,6 +585,7 @@ These enhancements must not introduce unnecessary complexity into the initial im
 - [Technical Decisions](DECISIONS.md)
 - [Testing Strategy](TESTING.md)
 - [Security Guidelines](SECURITY.md)
+- [Development Setup](DEVELOPMENT_SETUP.md)
 - [Third-Party Dependencies](THIRD_PARTY.md)
 - [Contribution Guidelines](../CONTRIBUTING.md)
 

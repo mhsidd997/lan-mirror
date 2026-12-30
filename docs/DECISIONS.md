@@ -39,6 +39,8 @@ A proposed technical decision must not be treated as a proven implementation cap
 | ADR-008 | Optional STUN and TURN Connectivity | Accepted |
 | ADR-009 | Initial Target Platforms and Devices | Accepted |
 | ADR-010 | No Cloud Dependency for Primary Casting | Accepted |
+| ADR-011 | Privacy-First Screen Sharing | Accepted |
+| ADR-012 | Personal Signed APK Distribution | Accepted |
 
 ---
 
@@ -432,6 +434,117 @@ External connectivity services must remain optional and must not silently introd
 ### Revisit Conditions
 
 Reconsider only if a future requirement genuinely cannot be supported by the local-first architecture.
+
+---
+
+## ADR-011: Privacy-First Screen Sharing
+
+**Status:** Accepted
+
+### Context
+
+LanMirror transmits Android screen content to a television.
+
+A device screen may contain sensitive information, including banking applications, passwords, payment information, authentication screens, and personal messages.
+
+Screen mirroring must therefore prioritize user privacy and explicit control rather than automatically sharing everything displayed on the device.
+
+Android also provides protected-content mechanisms, including `FLAG_SECURE`, that applications must respect.
+
+### Decision
+
+Discard pending or queued screen frames when sharing is paused. Frames captured before or during a pause must not be transmitted after sharing resumes.
+
+Adopt privacy-first screen sharing as a mandatory requirement for the initial release.
+
+The application must:
+
+- Require explicit user authorization before screen capture.
+- Display a privacy reminder before sharing begins.
+- Clearly indicate when screen sharing is active.
+- Provide accessible Pause Sharing and Stop Sharing controls.
+- Require explicit user action to resume after an intentional pause.
+- Respect Android secure-window and protected-content restrictions.
+- Never bypass `FLAG_SECURE` or equivalent platform protections.
+- Never record or persist screen content.
+- Process screen content in memory.
+- Stop capture when the session ends or permission is revoked.
+- Never silently restart screen capture after interruption.
+- Require user confirmation before reconnecting and resuming screen sharing.
+
+LanMirror cannot reliably identify every sensitive application or screen. The application must not promise universal automatic detection or protection of sensitive applications.
+
+### Consequences
+
+Privacy controls become part of the initial application design rather than optional future enhancements.
+
+The implementation must account for:
+
+- Screen-capture permission lifecycle.
+- Pause and resume behavior.
+- Capture termination and resource cleanup.
+- Secure-window restrictions.
+- Interrupted sessions and reconnection behavior.
+- User awareness of sensitive screen content.
+
+Security and privacy testing must cover these scenarios.
+
+### Revisit Conditions
+
+Reconsider implementation details only if Android platform requirements or practical testing identify necessary changes.
+
+The fundamental requirements to respect platform security protections and maintain user control over screen sharing must remain in place.
+
+---
+
+## ADR-012: Personal Signed APK Distribution
+
+**Status:** Accepted
+
+### Context
+
+LanMirror is initially a personal project intended to run on the user's Android devices.
+
+Publishing the application to Google Play or another application store is not required.
+
+The application should be installable through a personally distributed Android APK while respecting Android and Samsung security controls.
+
+### Decision
+
+Use a personally signed Android APK for initial application distribution.
+
+The distribution approach must:
+
+- Sign release APKs using an appropriate signing key.
+- Keep signing keys and private credentials outside the public repository.
+- Document the installation process.
+- Respect Android's installation-from-unknown-sources permission requirements.
+- Document relevant Samsung Auto Blocker restrictions.
+- Avoid requiring USB debugging or USB tethering for normal application operation.
+- Avoid requiring Auto Blocker to remain disabled during normal application operation.
+
+APK signing provides application integrity and supports consistent application updates. It does not bypass Samsung Auto Blocker or automatically make an APK trusted by the device.
+
+If Samsung security settings prevent installation, the user must remain in control of any temporary security-setting changes.
+
+### Consequences
+
+The project does not require application-store publishing or commercial distribution infrastructure.
+
+Development and release workflows must account for:
+
+- Release APK signing.
+- Secure signing-key storage.
+- APK installation permissions.
+- Samsung Auto Blocker behavior.
+- Installation testing on the target Samsung devices.
+- Updating an existing installation with a compatible signing key.
+
+Normal casting functionality must not depend on ADB, USB debugging, USB tethering, or a permanent connection to a development computer.
+
+### Revisit Conditions
+
+Reconsider the distribution approach if the project later requires a different distribution channel or broader release process.
 
 ---
 
